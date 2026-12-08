@@ -1,0 +1,187 @@
+# Card "Allarme animato" per Home Assistant (Alarmo)
+# Richiede: custom:button-card (HACS) e l'integrazione Alarmo
+# Per aggiungere/togliere sensori modifica SOLO la lista "entita" qui sotto:
+# il primo elemento è la centrale Alarmo, gli altri sono i sensori porta/finestra.
+type: custom:button-card
+entity: alarm_control_panel.alarmo
+show_icon: false
+show_name: false
+show_state: false
+tap_action:
+  action: more-info
+variables:
+  entita: &entita
+    - alarm_control_panel.alarmo
+    - binary_sensor.porta_ingresso
+    - binary_sensor.porta_finestra_salotto
+    - binary_sensor.porta_taverna
+    - binary_sensor.porta_studio
+    - binary_sensor.basculante_box
+    - binary_sensor.finestra_cucina
+    - binary_sensor.finestra_lavanderia
+  stato: |
+    [[[
+      const a = states['alarm_control_panel.alarmo'];
+      if (!a) return 'na';
+      const s = a.state;
+      if (s === 'triggered') return 'allarme';
+      if (s === 'pending') return 'allarme';
+      if (s === 'arming') return 'attivazione';
+      if (s.startsWith('armed')) return 'armato';
+      if (s === 'disarmed') return 'disarmato';
+      return 'na';
+    ]]]
+  accento: |
+    [[[
+      return { disarmato: '#8FB59A', armato: '#7FA7C9', attivazione: '#D4B06A',
+               allarme: '#C97B7B', na: '#6B7177' }[variables.stato];
+    ]]]
+triggers_update: *entita
+extra_styles: |
+  .scudo { position:relative; width:120px; height:120px; margin:0 auto; }
+  .scudo .anello { position:absolute; inset:0; border-radius:50%; border:2px solid rgba(255,255,255,0.08); }
+  .scudo .radar { position:absolute; inset:0; border-radius:50%; opacity:0; }
+  .armato .scudo .radar { opacity:1; animation: gira 3s linear infinite;
+    background: conic-gradient(from 0deg, rgba(127,167,201,0) 0deg, rgba(127,167,201,0) 280deg, rgba(127,167,201,.55) 360deg); }
+  .attivazione .scudo .radar { opacity:1; animation: gira 1.2s linear infinite;
+    background: conic-gradient(from 0deg, rgba(212,176,106,0) 0deg, rgba(212,176,106,0) 250deg, rgba(212,176,106,.6) 360deg); }
+  .allarme .scudo .anello { border-color:#C97B7B; animation: pulsa .8s ease-in-out infinite; }
+  .disarmato .scudo .anello { border-color: rgba(143,181,154,.35); }
+  .scudo .centro { position:absolute; inset:24px; border-radius:50%; background:#26292D;
+    display:flex; align-items:center; justify-content:center; }
+  .allarme .scudo .centro { animation: lampeggia .8s ease-in-out infinite; }
+  .sensori { display:grid; grid-template-columns: repeat(2, 1fr); gap:8px; margin-top:14px; }
+  .sens { display:flex; align-items:center; gap:8px; background:#26292D; border-radius:12px;
+    padding:9px 10px; border:1px solid rgba(255,255,255,0.04); min-width:0; }
+  .sens .n { font-size:13px; color:#E6E8EA; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sens .s { font-size:11px; color:#B8BDC2; }
+  .sens.aperto { border-color: rgba(212,176,106,.5); }
+  .allarme .sens.aperto { border-color:#C97B7B; animation: lampeggia .8s ease-in-out infinite; }
+  @keyframes gira { to { transform: rotate(360deg); } }
+  @keyframes pulsa { 50% { box-shadow: 0 0 0 10px rgba(201,123,123,0); } 0%,100% { box-shadow: 0 0 0 0 rgba(201,123,123,.5); } }
+  @keyframes lampeggia { 50% { background:#3a2a2a; } }
+styles:
+  card:
+    - background: '#1E2124'
+    - border: 1px solid rgba(255,255,255,0.06)
+    - border-radius: 16px
+    - padding: 16px
+    - box-shadow: '[[[ return `0 0 22px -6px ${variables.accento}66` ]]]'
+    - transition: box-shadow 1.5s
+  grid:
+    - grid-template-areas: '"main" "comandi"'
+    - grid-template-columns: 1fr
+    - row-gap: 14px
+  custom_fields:
+    main:
+      - justify-self: stretch
+      - text-align: left
+    comandi:
+      - justify-self: stretch
+custom_fields:
+  main: |
+    [[[
+      const st = variables.stato, acc = variables.accento;
+      const a = states['alarm_control_panel.alarmo'];
+      const modo = a ? a.state : '';
+      const titolo = {
+        disarmato: 'Disinserito',
+        armato: { armed_away: 'Inserito · Fuori casa', armed_home: 'Inserito · In casa',
+                  armed_night: 'Inserito · Notte', armed_vacation: 'Inserito · Vacanza' }[modo] || 'Inserito',
+        attivazione: 'In attivazione…',
+        allarme: modo === 'pending' ? 'Ingresso rilevato…' : 'ALLARME',
+        na: 'Alarmo non trovato'
+      }[st];
+      const icona = { disarmato: 'mdi:shield-off-outline', armato: 'mdi:shield-lock',
+                      attivazione: 'mdi:shield-sync', allarme: 'mdi:shield-alert', na: 'mdi:shield-remove' }[st];
+
+      const sensori = variables.entita.filter(id => id.startsWith('binary_sensor.'));
+      const nome = (id) => {
+        const s = states[id];
+        let n = s ? (s.attributes.friendly_name || id) : id.split('.')[1];
+        return n.replace(/^sensore\s+/i, '').replace(/\s+(contact|contatto|porta)$/i, '').replace(/^./, c => c.toUpperCase());
+      };
+      let aperti = 0;
+      const righe = sensori.map(id => {
+        const s = states[id];
+        const ok = s && s.state !== 'unavailable' && s.state !== 'unknown';
+        const aperto = ok && s.state === 'on';
+        if (aperto) aperti++;
+        const dc = s ? s.attributes.device_class : '';
+        const ic = aperto ? (dc === 'window' ? 'mdi:window-open-variant' : dc === 'garage_door' ? 'mdi:garage-open-variant' : 'mdi:door-open')
+                          : (dc === 'window' ? 'mdi:window-closed-variant' : dc === 'garage_door' ? 'mdi:garage-variant' : 'mdi:door-closed');
+        const col = !ok ? '#6B7177' : aperto ? (st === 'allarme' ? '#C97B7B' : '#D4B06A') : '#8FB59A';
+        const txt = !ok ? 'Non disponibile' : aperto ? 'Aperta' : 'Chiusa';
+        return `<div class="sens ${aperto ? 'aperto' : ''}">
+                  <ha-icon icon="${ic}" style="--mdc-icon-size:18px;color:${col};flex:none"></ha-icon>
+                  <div style="min-width:0"><div class="n">${nome(id)}</div><div class="s">${txt}</div></div>
+                </div>`;
+      }).join('');
+      const riepilogo = aperti === 0 ? 'Tutto chiuso' : `${aperti} ${aperti === 1 ? 'aperta' : 'aperte'}`;
+
+      return `
+        <div class="${st}">
+          <div style="display:flex;align-items:center;gap:16px">
+            <div class="scudo" style="width:96px;height:96px;margin:0;flex:none">
+              <div class="radar"></div><div class="anello"></div>
+              <div class="centro" style="inset:18px">
+                <ha-icon icon="${icona}" style="--mdc-icon-size:30px;color:${acc}"></ha-icon>
+              </div>
+            </div>
+            <div style="min-width:0">
+              <div style="font-size:11px;letter-spacing:1.5px;color:#B8BDC2">ALLARME</div>
+              <div style="font-size:22px;font-weight:600;color:${st === 'allarme' ? acc : '#E6E8EA'};line-height:1.25">${titolo}</div>
+              <div style="font-size:13px;color:#B8BDC2;margin-top:2px">
+                <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${aperti ? '#D4B06A' : '#8FB59A'};margin-right:6px"></span>${riepilogo}
+              </div>
+            </div>
+          </div>
+          <div class="sensori">${righe}</div>
+        </div>`;
+    ]]]
+  comandi:
+    card:
+      type: horizontal-stack
+      cards:
+        - &pulsante
+          type: custom:button-card
+          name: Disinserisci
+          icon: mdi:shield-off-outline
+          entity: alarm_control_panel.alarmo
+          # il disinserimento apre il tastierino: il codice non va mai scritto nella card
+          tap_action:
+            action: more-info
+          styles:
+            card:
+              - background: '#26292D'
+              - border: 1px solid rgba(255,255,255,0.06)
+              - border-radius: 12px
+              - padding: 10px 6px
+              - box-shadow: none
+            grid:
+              - grid-template-areas: '"i n"'
+              - grid-template-columns: min-content auto
+              - column-gap: 6px
+              - justify-content: center
+            icon:
+              - width: 18px
+              - color: '#B8BDC2'
+            name:
+              - font-size: 13px
+              - color: '#E6E8EA'
+        - <<: *pulsante
+          name: Fuori casa
+          icon: mdi:shield-lock-outline
+          tap_action:
+            action: call-service
+            service: alarm_control_panel.alarm_arm_away
+            service_data:
+              entity_id: alarm_control_panel.alarmo
+        - <<: *pulsante
+          name: Notte
+          icon: mdi:shield-moon-outline
+          tap_action:
+            action: call-service
+            service: alarm_control_panel.alarm_arm_night
+            service_data:
+              entity_id: alarm_control_panel.alarmo
